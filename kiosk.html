@@ -297,11 +297,18 @@
         let card = snap.val();
 
         if (!card) {
-          card = { uid: uid, name: 'Student Card', balance: 0.00 };
+          card = {
+            uid: uid,
+            name: 'New Student',
+            balance: 0.00,
+            status: 'new',
+            last_updated: Date.now()
+          };
           await cardRef.set(card);
+          showStatus('New RFID added. Rename it in the cashier panel.', 'success');
         }
 
-        document.getElementById('holderName').textContent = maskName(card.name || 'Student Card');
+        document.getElementById('holderName').textContent = maskName(card.name || 'New Student');
         document.getElementById('holderUid').textContent = 'UID: ' + maskUid(card.uid || uid);
         document.getElementById('actualBalance').textContent = Number(card.balance || 0).toFixed(2);
 
