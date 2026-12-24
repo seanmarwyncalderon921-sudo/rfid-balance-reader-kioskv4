@@ -229,6 +229,43 @@
       return (value || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
     }
 
+    function uidKeyCandidates(value) {
+      const uid = normalizeUid(value).replace(/[^A-Z0-9]/g, '');
+      const candidates = [uid];
+
+      if (/^[0-9A-F]+$/.test(uid)) {
+        if (uid.length % 2 === 0) {
+          let reversed = '';
+          for (let index = uid.length - 2; index >= 0; index -= 2) {
+            reversed += uid.slice(index, index + 2);
+          }
+          if (!candidates.includes(reversed)) candidates.push(reversed);
+        }
+
+        if (typeof BigInt === 'function') {
+          for (const hexUid of [...candidates]) {
+            try {
+              const decimalUid = BigInt('0x' + hexUid).toString(10);
+              if (!candidates.includes(decimalUid)) candidates.push(decimalUid);
+            } catch (_) {
+              // Keep checking the other UID representations.
+            }
+          }
+        }
+      }
+
+      return candidates.filter(Boolean);
+    }
+
+    async function findCardByUid(uid) {
+      for (const key of uidKeyCandidates(uid)) {
+        const snapshot = await firebase.database().ref('padua_rfid_db/' + key).once('value');
+        const card = snapshot.val();
+        if (card) return { key, card };
+      }
+      return null;
+    }
+
     function maskName(name) {
       const raw = (name || '').trim();
       if (!raw) return 'Student';
@@ -289,30 +326,21 @@
         return;
       }
 
-      activeUID = uid;
-      const cardRef = firebase.database().ref('padua_rfid_db/' + uid);
-
       try {
-        const snap = await cardRef.once('value');
-        let card = snap.val();
-
-        if (!card) {
-          card = {
-            uid: uid,
-            name: 'New Student',
-            balance: 0.00,
-            status: 'new',
-            last_updated: Date.now()
-          };
-          await cardRef.set(card);
-          showStatus('New RFID added. Rename it in the cashier panel.', 'success');
+        const match = await findCardByUid(uid);
+        if (!match) {
+          activeUID = null;
+          showStatus('Card not registered. Ask the cashier to register it.', 'error');
+          return;
         }
+        const { key, card } = match;
+        activeUID = key;
 
         document.getElementById('holderName').textContent = maskName(card.name || 'New Student');
-        document.getElementById('holderUid').textContent = 'UID: ' + maskUid(card.uid || uid);
+        document.getElementById('holderUid').textContent = 'UID: ' + maskUid(card.uid || key);
         document.getElementById('actualBalance').textContent = Number(card.balance || 0).toFixed(2);
 
-        await syncLastActivity(uid);
+        await syncLastActivity(key);
         playBeep();
       } catch (error) {
         console.error('Card lookup failed:', error);
